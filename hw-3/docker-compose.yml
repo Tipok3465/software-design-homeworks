@@ -1,0 +1,49 @@
+services:
+  gateway:
+    build:
+      context: .
+      args:
+        SERVICE: gateway
+    environment:
+      STORE_URL: http://store:8000
+      ANALYZE_URL: http://analyze:8000
+      DATA_DIR: /data
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - submissions:/data
+    depends_on:
+      store:
+        condition: service_healthy
+      analyze:
+        condition: service_healthy
+  store:
+    build:
+      context: .
+      args:
+        SERVICE: store
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - artifacts:/data
+    healthcheck: &api-healthcheck
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/openapi.json', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+  analyze:
+    build:
+      context: .
+      args:
+        SERVICE: analyze
+    environment:
+      STORE_URL: http://store:8000
+      DATA_DIR: /data
+    volumes:
+      - reports:/data
+    healthcheck: *api-healthcheck
+
+volumes:
+  submissions:
+  artifacts:
+  reports:
