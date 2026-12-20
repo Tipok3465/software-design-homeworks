@@ -1,0 +1,64 @@
+x-app: &app
+  image: vyshmarket-app:local
+  build: .
+
+x-business: &business
+  <<: *app
+  depends_on:
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_started
+
+services:
+  gateway:
+    <<: *app
+    command: ["uvicorn", "vyshmarket.gateway:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      ORDERS_URL: http://orders:8000
+      PAYMENTS_URL: http://payments:8000
+    ports:
+      - "127.0.0.1:${VYSHMARKET_PORT:-8000}:8000"
+    depends_on:
+      - orders
+      - payments
+
+  orders:
+    <<: *business
+    command: ["uvicorn", "vyshmarket.orders:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      DATABASE_URL: postgresql://orders:orders_local@postgres/orders
+      AMQP_URL: amqp://market:market_local@rabbitmq:5672/
+
+  payments:
+    <<: *business
+    command: ["uvicorn", "vyshmarket.payments:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      DATABASE_URL: postgresql://payments:payments_local@postgres/payments
+      AMQP_URL: amqp://market:market_local@rabbitmq:5672/
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: local_admin
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: market
+      RABBITMQ_DEFAULT_PASS: market_local
+    volumes:
+      - rabbit_data:/var/lib/rabbitmq
+
+volumes:
+  postgres_data:
+  rabbit_data:
